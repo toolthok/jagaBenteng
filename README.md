@@ -1,18 +1,13 @@
 # Perang Mahkota
+Game rebut menara 3-6 pemain, murni GitHub Pages.
 
-Game rebut menara online untuk 3-6 pemain (kursi kosong diisi bot).
+## Pasang
+1. Buat repository **Public** di github.com.
+2. Add file > Upload files: unggah semua file ini (tanpa folder), lalu Commit.
+3. Settings > Pages > Source: "Deploy from a branch" > Branch: main, folder: / (root) > Save.
+4. Tunggu 1-2 menit, buka https://NAMAKAMU.github.io/NAMAREPO/
 
-## Online lewat HP (gratis, GitHub + Render)
-1. Ekstrak zip ini di HP.
-2. Buka github.com, buat repository baru, lalu "Add file" > "Upload files". Unggah semua file (tanpa folder), lalu Commit.
-3. Buka render.com, daftar dengan akun GitHub.
-4. New > Web Service > pilih repository tadi.
-5. Build Command: npm install | Start Command: npm start | Instance Type: Free.
-6. Deploy. Buka alamat https://....onrender.com, buat room, bagikan link ke teman.
-
-Catatan paket gratis: server tidur setelah 15 menit tanpa aktivitas; membukanya lagi butuh sekitar 1 menit. Room hilang jika server restart.
-
-## Jalankan di komputer
-    npm install
-    npm start
-Buka http://localhost:3000
+## Catatan
+- HP pembuat room menjadi server: jangan ditutup atau dipindah aplikasi terlalu lama.
+- Jika gagal terhubung, coba Wi-Fi atau hotspot yang sama.
+- Koneksi awal memakai layanan publik gratis PeerJS.

@@ -28,14 +28,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&S&&!menu&&
 const send=m=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(m))};
 function connect(first){
   if(ws)ws.close();
-  const sock=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  const sock=ws=createSocket(first);
   $('err').textContent='Menghubungkan...';
   sock.onopen=()=>{if(ws!==sock)return;tries=0;$('err').textContent='';send(first)};
   sock.onmessage=e=>{if(ws===sock)onMessage(JSON.parse(e.data))};
   sock.onclose=()=>{
     if(ws!==sock)return;
-    if(room&&tries++<5){const r=room;setTimeout(()=>{if(room===r)connect({t:'join',code:r.code,token:r.token,name:$('name').value})},1500);$('err').textContent='Koneksi terputus, menyambung ulang...'}
-    else{room=null;online=false;S=null;show();$('err').textContent='Tidak bisa terhubung ke server.'}
+    if(room&&room.you!==room.host&&tries++<3){const r=room;setTimeout(()=>{if(room===r)connect({t:'join',code:r.code,token:r.token,name:$('name').value})},1500);$('err').textContent='Koneksi terputus, menyambung ulang...'}
+    else{room=null;online=false;S=null;show();$('err').textContent='Tidak bisa terhubung ke room. Host mungkin sudah keluar atau jaringan memblokir koneksi.'}
   };
 }
 function onMessage(m){
@@ -75,8 +75,10 @@ $('share').onclick=()=>{
 };
 $('go').onclick=()=>send({t:'start',n:+$('np').value,lv:+$('lv').value});
 $('quit').onclick=()=>{send({t:'leave'});const s=ws;ws=null;s&&s.close();room=null;online=false;S=null;$('np').disabled=$('lv').disabled=false;$('title').textContent='Perang Mahkota';$('msg').textContent='Rebut semua menara. Kuasai mahkota.';show()};
-// Tombol online hanya muncul bila halaman ini dilayani server game.
-fetch('health').then(r=>r.text()).then(t=>{if(t==='perang-mahkota-ok'){$('online').hidden=false;const c=new URLSearchParams(location.search).get('room');if(c)$('code').value=c}}).catch(()=>{}).finally(()=>{if($('online').hidden)$('msg').textContent='Mode lawan bot. Untuk main online, jalankan di server game.'});
+if(window.Peer&&window.RTCPeerConnection){
+  $('online').hidden=false;
+  const c=new URLSearchParams(location.search).get('room');if(c)$('code').value=c;
+}else $('msg').textContent='Mode lawan bot. Perangkat ini tidak mendukung main online.';
 
 // ---------- kontrol ----------
 const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}};
