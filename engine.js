@@ -35,7 +35,7 @@ function bot(S,p){
     if(s.o!==p)return;
     s.links=s.links.filter(j=>{const d=S.T[j];return d.o!==p||d.n<12});
     if(s.links.length&&Math.random()<.12)s.links.shift();
-    if(s.links.length>=maxLinks(s)||s.n<[16,11,8][lv])return;
+    if(s.links.length||s.n<[16,11,8][lv])return;   // fokus satu target agar kekuatan tidak terbagi
     let best=-1,score=1e9;
     S.T.forEach((d,j)=>{
       if(j===i||s.links.includes(j))return;
@@ -65,7 +65,7 @@ function update(S,dt){
     t.cd-=dt;
     if(t.cd<=0&&t.links.length&&t.n>=1){
       t.cd=t.type==='barak'?.5:.6;
-      for(const j of t.links){const d=T[j];S.U.push({o:t.o,from:i,to:j,p:0,L:dist(t,d),x:t.x,y:t.y})}
+      relay(S,i,t.o);
     }
     if(t.type==='pemanah'){
       t.sh-=dt;
@@ -80,12 +80,19 @@ function update(S,dt){
   for(const u of S.U){
     if(u.dead||u.p<u.L)continue;
     u.dead=true;const d=T[u.to];
-    if(d.o===u.o)d.n=Math.min(60,d.n+1);
+    if(d.o===u.o){if(d.n>=60)relay(S,u.to,u.o);else d.n=Math.min(60,d.n+1)}
     else{d.n-=d.type==='benteng'?.6:1;if(d.n<0){d.o=u.o;d.n=1;d.links=[]}}
   }
   S.U=S.U.filter(u=>!u.dead);
   for(let p=0;p<S.n;p++){if(!S.bots[p])continue;S.ai[p]-=dt;if(S.ai[p]<=0){S.ai[p]=[3,1.8,1][S.lv]+Math.random()*.4;bot(S,p)}}
   check(S);
+}
+// Kirim satu pasukan dari menara i ke salah satu cabangnya secara bergiliran.
+function relay(S,i,o){
+  const t=S.T[i];if(!t.links.length)return;
+  t.next=(t.next||0)%t.links.length;
+  const j=t.links[t.next++];
+  S.U.push({o,from:i,to:j,p:0,L:dist(t,S.T[j]),x:t.x,y:t.y});
 }
 function place(S,u){
   const a=S.T[u.from],b=S.T[u.to],k=Math.min(1,u.p/u.L);
