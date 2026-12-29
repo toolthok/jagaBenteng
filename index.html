@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Perang Mahkota</title>
+<meta name="claude:search" content="Perang Mahkota adalah game strategi rebut menara bergaya Tower War dengan tema kerajaan. Pemain menarik garis antar menara untuk mengirim pasukan dan bertarung semua lawan semua melawan bot, atau bersama teman secara online lewat kode room jika dijalankan di server game. Dimainkan dengan sentuhan atau mouse.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#22301f;color:#f7eed8;font:14px system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px}
+button,select,input{font:inherit;border:0;border-radius:8px;padding:8px 12px;background:#f2c14e;color:#2b2110;font-weight:700}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#menu{position:absolute;inset:0;background:#141c12ee;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+#box{max-width:340px;width:100%;margin:auto;display:flex;flex-direction:column;gap:12px}
+h1{font:700 28px Georgia,serif;color:#f2c14e}
+label{display:flex;justify-content:space-between;align-items:center}
+ul{padding-left:18px;line-height:1.5}
+input{background:#f7eed8;min-width:0;width:100%}
+.row{display:flex;gap:8px}.col{display:flex;flex-direction:column;gap:10px}
+#err{color:#ffb4a8}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><b id="info">Perang Mahkota</b><span id="time"></span><button id="pause">Menu</button></header>
+<div id="stage">
+<canvas id="c"></canvas>
+<div id="menu"><div id="box">
+<h1 id="title">Perang Mahkota</h1>
+<p id="msg">Rebut semua menara. Kuasai mahkota.</p>
+<details><summary>Cara main</summary><ul>
+<li>Geser dari menaramu ke menara lain untuk menyerang atau mengirim bantuan.</li>
+<li>Angka menara hanya turun jika diserang.</li>
+<li>Geser memotong garismu untuk menghentikannya.</li>
+<li>Jalur: 1, lalu 2 (15 pasukan), lalu 3 (35).</li>
+<li><b>Barak</b>: produksi cepat. <b>Benteng</b>: lebih tahan. <b>Pemanah</b>: memanah musuh yang lewat. <b>Mahkota</b>: produksi +50%.</li>
+</ul></details>
+<label>Jumlah pemain <select id="np"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<label>Tingkat bot <select id="lv"><option value="0">Mudah</option><option value="1" selected>Normal</option><option value="2">Sulit</option></select></label>
+<div id="home" class="col">
+<button id="resume" hidden>Lanjutkan</button>
+<button id="solo">Lawan bot</button>
+<div id="online" class="col" hidden>
+<input id="name" maxlength="12" placeholder="Nama kamu">
+<button id="create">Buat room</button>
+<div class="row"><input id="code" maxlength="4" placeholder="Kode room" autocapitalize="characters"><button id="join">Gabung</button></div>
+</div>
+</div>
+<div id="lobby" class="col" hidden>
+<p>Kode room: <b id="rcode" style="font-size:28px;letter-spacing:4px"></b></p>
+<ol id="plist" style="padding-left:20px;line-height:1.6"></ol>
+<p id="wait"></p>
+<button id="share">Salin link undangan</button>
+<button id="go">Mulai perang</button>
+<button id="back" hidden>Kembali ke peta</button>
+<button id="quit">Keluar room</button>
+</div>
+<p id="err" role="alert"></p>
+</div></div>
+</div>
+<script src="engine.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
