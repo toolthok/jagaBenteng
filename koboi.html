@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Koboi Kedai</title>
+<style>
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:#5a3a26;color:#fff;font-family:system-ui,sans-serif;display:flex;justify-content:center;overflow:hidden;user-select:none;-webkit-user-select:none}
+#app{width:100%;max-width:440px;height:100%;box-sizing:border-box;padding:8px 12px;display:flex;flex-direction:column;gap:8px;position:relative}
+#top{display:flex;justify-content:space-between;align-items:center;font-size:13px;gap:8px}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#c9c5bd;border-radius:16px;padding:8px}
+canvas{max-width:100%;max-height:100%;border:6px solid #33302c;border-radius:8px}
+#pad{display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;gap:8px}
+button,input{font:800 16px system-ui,sans-serif;border:0;border-radius:12px;padding:10px;background:#f4e2b8;color:#2b1d10}
+#pad button{height:72px;border-radius:36px;box-shadow:0 5px 0 #0007;touch-action:none;font-size:20px}
+#pad button:active{transform:translateY(3px)}
+#fire{background:#d9482b!important;color:#fff!important}
+#menu{position:absolute;inset:0;background:#5a3a26;padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+h1{margin:0;text-align:center;color:#ffd36b}
+input{min-width:0;flex:1;text-transform:uppercase}
+.row{display:flex;gap:8px}
+a{color:#fff}
+ul{margin:0;padding-left:18px;line-height:1.5;font-size:14px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<div id="app">
+<div id="top"><button id="bMenu">☰</button><span id="board"></span><button id="bSound">🔊</button></div>
+<div id="stage"><canvas id="c" width="720" height="880"></canvas></div>
+<div id="pad"><button id="left" aria-label="Kiri">◀</button><button id="right" aria-label="Kanan">▶</button><button id="water" aria-label="Siram">💧</button><button id="fire">TEMBAK</button></div>
+<div id="menu">
+<a href="index.html">← Semua game</a>
+<h1>Koboi Kedai</h1>
+<div id="home" style="display:flex;flex-direction:column;gap:12px">
+<button id="solo">Main sendiri</button>
+<input id="name" maxlength="10" placeholder="NAMA KAMU">
+<button id="create">Buat ruang (2–6 orang)</button>
+<div class="row"><input id="code" maxlength="5" placeholder="KODE"><button id="join">Gabung</button></div>
+</div>
+<div id="lobby" hidden style="text-align:center"><p>Kode ruang</p><b id="rcode" style="font-size:34px;letter-spacing:6px"></b><p id="plist"></p><button id="go">Mulai</button> <button id="quit">Keluar</button></div>
+<p id="msg" role="status"></p>
+<ul><li>Babak kedai: ◀ ▶ untuk pindah. Tembak bandit di jendela dan gelas terbang.</li><li>Petasan jatuh? Berdiri di dekatnya lalu tekan 💧.</li><li>Babak adu cepat: tekan TEMBAK hanya saat muncul "TEMBAK!". Awas gerakan tipuan.</li><li>3 ronde. Skor tertinggi menang.</li></ul>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const INK='#1c2418',LCD='#a9b89a',X=[70,180,290],ROWY=[80,160,225,290,360],ROUNDS=3,TICKS=80;
+let mode='idle',P=null,D=null,banner=['KOBOI KEDAI',''],net=null,sound=true,best=0;
+try{best=+localStorage.getItem('koboi-best')||0}catch(e){}
+
+/* bunyi bip buatan sendiri */
+let ac;
+function beep(f,d=.06,at=0,v=.06){if(!sound)return;try{ac=ac||new AudioContext();ac.resume();const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime+at;o.type='square';o.frequency.value=f;a.gain.setValueAtTime(v,t);a.gain.setValueAtTime(0,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const tune=n=>n.forEach((f,i)=>beep(f,.11,i*.13));
+
+/* acak berbiji: semua pemain mendapat urutan yang sama */
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- babak kedai ---------- */
+function startStage(seed,round,score){
+  clearTimeout(D&&D.timer);D=null;
+  P={r:rng(seed),round,lane:1,lives:3,score,tick:0,objs:[],flash:0,splash:0,hurt:0,cool:0,next:performance.now()+1500};
+  mode='stage';banner=['RONDE '+round,'BABAK KEDAI'];$('menu').hidden=true;tune([392,523,659]);
+}
+function step(){
+  const p=P;p.tick++;
+  for(const o of p.objs){
+    if(o.type==='bandit'){if(--o.ttl<=0)o.dead=true}
+    else if(o.row<4){o.row++;if(o.type==='mug'&&o.row===4){o.dead=true;if(o.lane===p.lane)hurt()}}
+    else if(--o.fuse<=0){o.dead=true;hurt()}
+  }
+  p.objs=p.objs.filter(o=>!o.dead);
+  const a=p.r(),b=Math.floor(p.r()*3),c=p.r();
+  if(p.tick<TICKS-7&&a<.45+p.round*.08){
+    const type=c<.4?'bandit':c<.82?'mug':'petasan';
+    if(!p.objs.some(o=>o.lane===b&&(o.type===type||(type==='petasan'&&o.type!=='bandit'))))
+      p.objs.push(type==='bandit'?{type,lane:b,row:0,ttl:7-p.round}:{type,lane:b,row:1,fuse:8-p.round});
+  }
+  beep(p.objs.some(o=>o.fuse<4&&o.row===4)?880:196,.02,0,.025);
+  if(p.tick>=TICKS)endStage();
+}
+function hurt(){P.lives--;P.hurt=performance.now()+400;beep(110,.35)}
+function endStage(){
+  if(mode!=='stage')return;mode='wait';banner=['SELESAI','MENUNGGU LAWAN...'];
+  report({k:'done',s:P.score});
+}
+function act(a){
+  if(mode==='duel')return a==='fire'?draw_():undefined;
+  if(mode!=='stage')return;
+  const p=P,now=performance.now();
+  if(a==='left'&&p.lane>0){p.lane--;beep(330,.03)}
+  else if(a==='right'&&p.lane<2){p.lane++;beep(330,.03)}
+  else if(a==='fire'&&now>p.cool){
+    p.cool=now+220;p.flash=now+100;beep(1200,.04);
+    const t=p.objs.filter(o=>o.lane===p.lane&&o.type!=='petasan').sort((x,y)=>y.row-x.row)[0];
+    if(t){t.dead=true;p.score+=t.type==='bandit'?100:50;beep(1600,.05,.06)}
+  }else if(a==='water'){
+    p.splash=now+150;beep(520,.08);
+    const t=p.objs.find(o=>o.type==='petasan'&&o.row===4&&o.lane===p.lane);
+    if(t){t.dead=true;p.score+=150;tune([660,880])}
+  }
+  p.objs=p.objs.filter(o=>!o.dead);
+}
+
+/* ---------- babak adu cepat ---------- */
+function startDuel(seed,round){
+  const r=rng(seed),wait=2200+r()*2500,feints=[];
+  for(let i=0;i<round-1+(r()<.5?1:0);i++)feints.push(600+r()*(wait-1100));
+  D={start:performance.now(),wait,feints,go:0,ms:null};mode='duel';banner=['ADU CEPAT','TUNGGU ABA-ABA...'];
+}
+function draw_(){
+  if(D.ms!==null)return;
+  beep(1200,.05);
+  finishDraw(D.go?Math.round(performance.now()-D.go):-1);
+}
+function finishDraw(ms){
+  D.ms=ms;mode='wait';
+  banner=ms<0?['TERLALU CEPAT!','']:ms>=2000?['TERLAMBAT!','']:[ms+' ms','MENUNGGU LAWAN...'];
+  report({k:'react',ms});
+}
+
+/* ---------- ruang: pembuat ruang (atau mode sendiri) mengatur jalannya permainan ---------- */
+let H=null;
+function newMatch(solo){H={solo,round:0,phase:'lobby',players:new Map([['host',{name:myName()||'KAMU',score:0}]]),timer:0}}
+const everyone=m=>{if(net)for(const c of net.conns.values())c.open&&c.send(m);receive(m)};
+const scores=()=>[...H.players].map(([id,p])=>({id,name:p.name,score:p.score,ms:p.ms}));
+function phaseStage(){
+  H.round++;H.phase='stage';for(const p of H.players.values()){p.done=false;p.ms=undefined}
+  everyone({k:'stage',seed:Math.random()*1e9|0,round:H.round,rows:scores()});
+  clearTimeout(H.timer);H.timer=setTimeout(phaseDuel,75000);
+}
+function phaseDuel(){
+  clearTimeout(H.timer);H.phase='duel';
+  everyone({k:'duel',seed:Math.random()*1e9|0,round:H.round,rows:scores()});
+  H.timer=setTimeout(phaseResult,12000);
+}
+function phaseResult(){
+  clearTimeout(H.timer);H.phase='result';
+  const ok=[...H.players.values()].filter(p=>p.ms>=0&&p.ms<2000).sort((a,b)=>a.ms-b.ms);
+  if(H.solo){if(ok[0]&&ok[0].ms<=750-H.round*120)ok[0].score+=300}
+  else ok.forEach((p,i)=>p.score+=[300,200,150,100,75,50][i]);
+  everyone({k:'result',rows:scores(),solo:H.solo,limit:750-H.round*120});
+  H.timer=setTimeout(()=>H.round<ROUNDS?phaseStage():(H.phase='lobby',everyone({k:'final',rows:scores()})),4500);
+}
+function fromPlayer(id,m){
+  const p=H&&H.players.get(id);if(!p||!m)return;
+  if(m.k==='score'||m.k==='done'){if(H.phase!=='stage')return;p.score=Math.max(p.score,Math.min(1e6,+m.s||0));if(m.k==='done')p.done=true}
+  else if(m.k==='react'&&H.phase==='duel'){p.ms=+m.ms}
+  check();
+}
+function check(){
+  const all=[...H.players.values()];
+  if(H.phase==='stage'&&all.every(p=>p.done))phaseDuel();
+  else if(H.phase==='duel'&&all.every(p=>p.ms!==undefined))phaseResult();
+}
+function report(m){if(net&&!net.host)net.conn.send(m);else fromPlayer('host',m)}
+
+let rows=[];
+const board=()=>$('board').textContent=rows.map(r=>r.name+' '+r.score).join(' · ');
+const myId=()=>net&&!net.host?net.peer.id:'host';
+function receive(m){
+  if(m.rows){rows=m.rows;board()}
+  const mine=rows.find(r=>r.id===myId());
+  if(m.k==='stage')startStage(m.seed,m.round,mine?mine.score:0);
+  else if(m.k==='duel'){if(mode==='stage')mode='wait';startDuel(m.seed,m.round)}
+  else if(m.k==='result'){
+    mode='wait';
+    if(m.solo){const win=mine.ms>=0&&mine.ms<=m.limit;banner=[win?'KAMU MENANG!':'BANDIT MENANG','BATAS '+m.limit+' ms'];tune(win?[523,659,784]:[300,220,150])}
+    else{const w=rows.filter(r=>r.ms>=0&&r.ms<2000).sort((a,b)=>a.ms-b.ms)[0];banner=w?[w.name+' TERCEPAT',w.ms+' ms']:['TIDAK ADA YANG KENA',''];tune([523,659,784])}
+  }else if(m.k==='final'){
+    mode='idle';const top=[...rows].sort((a,b)=>b.score-a.score);
+    if(mine&&mine.score>best){best=mine.score;try{localStorage.setItem('koboi-best',best)}catch(e){}}
+    banner=top.length>1?['JUARA: '+top[0].name,top[0].score+' POIN']:['SKOR '+top[0].score,'REKOR '+best];tune([523,659,784,1047]);
+    setTimeout(()=>{if(mode==='idle')showMenu()},3500);
+  }else if(m.k==='lobby')showLobby(m.names);
+  else if(m.k==='full'){leave();$('msg').textContent='Ruang penuh atau sudah dimulai.'}
+}
+
+/* ---------- jaringan ---------- */
+const PRE='koboikedai-v1-';
+const myName=()=>$('name').value.trim().toUpperCase().slice(0,10);
+function showMenu(){$('menu').hidden=false;$('home').hidden=!!net;$('lobby').hidden=!net;$('go').hidden=!(net&&net.host)}
+function showLobby(names){$('plist').textContent='Pemain ('+names.length+'/6): '+names.join(', ');$('msg').textContent='';showMenu()}
+function lobbyAll(){const names=[...H.players.values()].map(p=>p.name);everyone({k:'lobby',names})}
+function leave(){
+  const n=net;net=null;if(H){clearTimeout(H.timer);H=null}
+  if(n){clearInterval(n.timer);setTimeout(()=>n.peer.destroy(),100)}
+  mode='idle';P=D=null;rows=[];board();banner=['KOBOI KEDAI',''];showMenu();
+}
+function host(){
+  if(!window.Peer)return $('msg').textContent='Butuh internet untuk main bareng.';
+  leave();const code=Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
+  const n=net={host:true,peer:new Peer(PRE+code,window.PEER_OPTS||{}),conns:new Map()};
+  $('msg').textContent='Membuat ruang...';
+  n.peer.on('open',()=>{if(net!==n)return;newMatch(false);$('rcode').textContent=code;lobbyAll()});
+  n.peer.on('error',()=>{if(net===n&&!H){leave();$('msg').textContent='Gagal membuat ruang.'}});
+  const gone=c=>{if(net!==n||!H||!n.conns.delete(c.peer))return;H.players.delete(c.peer);c.close();if(H.phase==='lobby')lobbyAll();else check()};
+  n.peer.on('connection',c=>{
+    c.on('data',m=>{
+      if(net!==n||!H||!m)return;c.seen=Date.now();
+      if(m.k==='hello'){
+        if(H.phase!=='lobby'||H.players.size>=6){c.send({k:'full'});return}
+        n.conns.set(c.peer,c);H.players.set(c.peer,{name:String(m.name||'').slice(0,10)||'KOBOI '+(H.players.size+1),score:0});lobbyAll();
+      }else if(n.conns.has(c.peer))fromPlayer(c.peer,m);
+    });
+    c.on('close',()=>gone(c));
+  });
+  n.timer=setInterval(()=>{
+    for(const c of n.conns.values())if(Date.now()-c.seen>12000)gone(c);
+    // Skor lawan tampil langsung selama babak kedai.
+    if(H&&H.phase==='stage'){const me=H.players.get('host');if(P&&me)me.score=Math.max(me.score,P.score);everyone({k:'board',rows:scores()})}
+  },1000);
+}
+function join(){
+  const code=$('code').value.trim().toUpperCase();
+  if(code.length!==5)return $('msg').textContent='Kode ruang 5 huruf/angka.';
+  if(!window.Peer)return $('msg').textContent='Butuh internet untuk main bareng.';
+  leave();const n=net={host:false,peer:new Peer(window.PEER_OPTS||{})};
+  $('msg').textContent='Menyambungkan...';
+  const fail=()=>{if(net===n){leave();$('msg').textContent='Sambungan gagal atau terputus.'}};
+  const t=setTimeout(()=>{if(net===n&&!(n.conn&&n.conn.open))fail()},15000);
+  n.peer.on('error',fail);
+  n.peer.on('open',()=>{const c=n.conn=n.peer.connect(PRE+code,{reliable:true});
+    c.on('open',()=>{clearTimeout(t);$('rcode').textContent=code;c.send({k:'hello',name:myName()});n.timer=setInterval(()=>c.send({k:'score',s:P?P.score:0}),1000)});
+    c.on('data',m=>{if(net===n)receive(m)});c.on('close',fail)});
+}
+$('solo').onclick=()=>{leave();newMatch(true);phaseStage()};
+$('create').onclick=host;$('join').onclick=join;$('quit').onclick=leave;
+$('go').onclick=()=>{if(!H||H.players.size<2)return $('msg').textContent='Tunggu minimal 1 teman.';H.round=0;for(const p of H.players.values())p.score=0;phaseStage()};
+$('bMenu').onclick=leave;
+$('bSound').onclick=()=>{sound=!sound;$('bSound').textContent=sound?'🔊':'🔇'};
+for(const id of ['left','right','water','fire'])$(id).onpointerdown=e=>{e.preventDefault();act(id)};
+addEventListener('keydown',e=>{const a={ArrowLeft:'left',ArrowRight:'right',ArrowDown:'water',' ':'fire'}[e.key];if(a){e.preventDefault();act(a)}});
+
+/* ---------- gambar bergaya LCD ---------- */
+const on=v=>g.globalAlpha=v?1:.07;   // segmen mati tetap terlihat samar
+const R=(x,y,w,h)=>g.fillRect(x,y,w,h);
+const O=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+function cowboy(x,y){O(x,y-22,9);R(x-17,y-32,34,5);R(x-9,y-43,18,12);R(x-10,y-12,20,24);R(x-10,y+12,7,16);R(x+3,y+12,7,16);R(x+10,y-30,6,22)}
+function bandit(x,y){O(x,y,11);R(x-20,y-13,40,5);g.beginPath();g.moveTo(x-9,y-13);g.lineTo(x,y-30);g.lineTo(x+9,y-13);g.fill();R(x-15,y+12,30,18);g.fillStyle=LCD;R(x-7,y-4,4,4);R(x+3,y-4,4,4);g.fillStyle=INK}
+function mug(x,y){R(x-10,y-12,18,24);g.lineWidth=4;g.beginPath();g.arc(x+10,y,7,-1.5,1.5);g.stroke();O(x-6,y-14,5);O(x+3,y-15,6)}
+function cracker(x,y,f){R(x-7,y-8,14,24);g.lineWidth=2;g.beginPath();g.moveTo(x,y-8);g.quadraticCurveTo(x+12,y-16,x+6,y-22);g.stroke();if(f)for(let i=0;i<6;i++)R(x+6+Math.cos(i)*8-2,y-22+Math.sin(i)*8-2,4,4)}
+function text(s,y,size){g.globalAlpha=1;g.font='900 '+size+'px monospace';g.textAlign='center';g.fillText(s,180,y)}
+function paint(now){
+  g.setTransform(2,0,0,2,0,0);g.globalAlpha=1;g.fillStyle=LCD;R(0,0,360,440);g.fillStyle=INK;g.strokeStyle=INK;
+  if(D){
+    g.globalAlpha=.35;R(20,360,320,4);g.globalAlpha=1;
+    cowboy(75,330);const feint=D.feints.some(f=>now-D.start>f&&now-D.start<f+220);
+    g.lineWidth=4;g.strokeRect(245,235,80,125);bandit(285,295);
+    on(feint||D.go);R(248,318,18,7);on(D.go);R(228,316,22,8);
+    on(D.go);text('TEMBAK!',190,54);
+    if(D.ms!==null&&D.ms>=0&&D.ms<2000){on(1);for(let x=100;x<250;x+=30)R(x,314,16,3)}
+  }else{
+    g.globalAlpha=1;g.lineWidth=3;for(const x of X)g.strokeRect(x-34,42,68,66);R(10,392,340,5);
+    const p=P;
+    for(let l=0;l<3;l++){
+      for(let r=0;r<5;r++){
+        const o=p&&p.objs.find(o=>o.lane===l&&o.row===r);
+        if(r===0){on(o);bandit(X[l],76)}
+        else{on(o&&o.type==='mug');mug(X[l]-(r===4?30:0),ROWY[r]);on(o&&o.type==='petasan');cracker(X[l]+(r===4?30:0),ROWY[r],o&&Math.floor(now/120)%2)}
+      }
+      on(p&&p.lane===l&&!(p.hurt>now&&Math.floor(now/90)%2));cowboy(X[l],355);
+      on(p&&p.lane===l&&p.flash>now);for(let y=130;y<300;y+=28)R(X[l]+11,y,4,14);
+      on(p&&p.lane===l&&p.splash>now);for(let i=0;i<5;i++)O(X[l]+18+i*5,368+i*5,4);
+    }
+    g.globalAlpha=1;g.font='900 18px monospace';g.textAlign='left';g.fillText(String(p?p.score:best).padStart(5,'0'),12,24);
+    for(let i=0;i<3;i++){on(p&&p.lives>i);text('',0,1);on(p&&p.lives>i);O(300+i*20,18,7)}
+  }
+  g.globalAlpha=1;
+  const show=mode!=='stage'||(P&&P.tick<1);
+  if(show){text(banner[0],D?100:200,28);text(banner[1],D?130:232,16)}
+}
+function loop(now){
+  if(mode==='stage'){
+    if(P.lives<=0)endStage();
+    else if(now>=P.next){P.next=now+Math.max(260,620-P.round*60-P.tick*1.5);step()}
+  }else if(mode==='duel'){
+    if(!D.go&&now-D.start>=D.wait){D.go=performance.now();banner=['',''];beep(1760,.25,0,.1)}
+    else if(D.go&&now-D.go>=2000)finishDraw(2000);
+  }
+  paint(now);requestAnimationFrame(loop);
+}
+showMenu();requestAnimationFrame(loop);
+</script>
+</html>
