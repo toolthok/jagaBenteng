@@ -18,17 +18,23 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Siapkan proyek Android
+        env:
+          KUNCI: ${{ secrets.KUNCI_APK }}
         run: |
           M=android/app/src/main
           mkdir -p $M/assets $M/java/id/keluarga/laskar $M/res/drawable
           curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js -o $M/assets/peerjs.min.js
 
-          # Pakai pustaka lokal dan sembunyikan link web di dalam aplikasi.
+          # Salin semua halaman game, pakai pustaka lokal, sembunyikan link web di aplikasi.
           python3 - <<'PY'
-          s = open('index.html', encoding='utf-8').read()
-          s = s.replace('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js', 'peerjs.min.js')
-          s = s.replace('<span style="user-select:text;-webkit-user-select:text;word-break:break-all">${url}</span><br>', '')
-          open('android/app/src/main/assets/index.html', 'w', encoding='utf-8').write(s)
+          import glob, os
+          for f in ('index.html', 'laskar.html', 'koboi.html'):
+              if not os.path.exists(f): raise SystemExit('File belum diunggah ke repository: ' + f)
+          for f in glob.glob('*.html'):
+              s = open(f, encoding='utf-8').read()
+              s = s.replace('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js', 'peerjs.min.js')
+              s = s.replace('<span style="user-select:text;-webkit-user-select:text;word-break:break-all">${url}</span><br>', '')
+              open('android/app/src/main/assets/' + f, 'w', encoding='utf-8').write(s)
           PY
 
           cat > android/settings.gradle <<'EOF'
@@ -42,11 +48,21 @@ jobs:
           plugins { id 'com.android.application' version '8.7.3' apply false }
           EOF
 
+          # Kunci tetap (dari GitHub Secrets) agar pembaruan bisa menimpa aplikasi lama.
+          SIGN=''
+          if [ -n "$KUNCI" ]; then
+            echo "$KUNCI" | base64 -d > "$HOME/keluarga.keystore"
+            SIGN="signingConfigs { debug { storeFile file('$HOME/keluarga.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }"
+          else
+            echo "::warning::Secret KUNCI_APK belum diisi. Aplikasi lama harus dihapus sebelum memperbarui."
+          fi
+
           cat > android/app/build.gradle <<EOF
           plugins { id 'com.android.application' }
           android {
               namespace 'id.keluarga.laskar'
               compileSdk 35
+              $SIGN
               defaultConfig {
                   applicationId 'id.keluarga.laskar'
                   minSdk 24
@@ -61,7 +77,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-              <application android:label="Laskar Menara" android:icon="@drawable/ikon">
+              <application android:label="Game Keluarga" android:icon="@drawable/ikon">
                   <activity android:name=".MainActivity" android:exported="true"
                       android:screenOrientation="portrait"
                       android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
@@ -114,6 +130,11 @@ jobs:
                   s.setMediaPlaybackRequiresUserGesture(false);
                   web.setWebViewClient(new WebViewClient() {
                       @Override
+                      public void onPageFinished(WebView v, String url) {
+                          if (url.endsWith("/index.html")) v.clearHistory();
+                      }
+
+                      @Override
                       public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                           if (!HOST.equals(r.getUrl().getHost())) return null;
                           String name = r.getUrl().getPath().substring(1);
@@ -129,10 +150,18 @@ jobs:
                   web.loadUrl("https://" + HOST + "/index.html");
               }
 
-              // Tombol kembali hanya meminimalkan, agar pertandingan tidak hilang.
+              // Di dalam game: tanya dulu sebelum kembali ke menu.
               @Override
               public void onBackPressed() {
-                  moveTaskToBack(true);
+                  if (!web.canGoBack()) {
+                      moveTaskToBack(true);
+                      return;
+                  }
+                  new android.app.AlertDialog.Builder(this)
+                      .setMessage("Kembali ke menu game?")
+                      .setPositiveButton("Ya", (d, w) -> web.loadUrl("https://" + HOST + "/index.html"))
+                      .setNegativeButton("Tidak", null)
+                      .show();
               }
 
               @Override
@@ -148,5 +177,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk LaskarMenara.apk
-          gh release create "v${GITHUB_RUN_NUMBER}" LaskarMenara.apk --title "Laskar Menara 1.${GITHUB_RUN_NUMBER}" --notes "Unduh LaskarMenara.apk lalu instal."
+          cp android/app/build/outputs/apk/debug/app-debug.apk GameKeluarga.apk
+          gh release create "v${GITHUB_RUN_NUMBER}" GameKeluarga.apk --title "Game Keluarga 1.${GITHUB_RUN_NUMBER}" --notes "Unduh GameKeluarga.apk lalu instal."
